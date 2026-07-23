@@ -3,6 +3,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const telegramBotToken = document.getElementById('telegramBotToken');
   const toggleTokenVisibility = document.getElementById('toggleTokenVisibility');
   const telegramChatId = document.getElementById('telegramChatId');
+  const dataprevCandidate = document.getElementById('dataprevCandidate');
   const googleSheetUrl = document.getElementById('googleSheetUrl');
   const sheetName = document.getElementById('sheetName');
   const intervalMinutes = document.getElementById('intervalMinutes');
@@ -11,6 +12,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const saveConfigBtn = document.getElementById('saveConfigBtn');
   const testTelegramBtn = document.getElementById('testTelegramBtn');
   const checkNowBtn = document.getElementById('checkNowBtn');
+  const checkDataprevBtn = document.getElementById('checkDataprevBtn');
   const resetBaselineBtn = document.getElementById('resetBaselineBtn');
   const refreshLogsBtn = document.getElementById('refreshLogsBtn');
 
@@ -47,9 +49,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       telegramBotToken.value = data.telegramBotToken || '';
       telegramChatId.value = data.telegramChatId || '';
+      dataprevCandidate.value = data.dataprevCandidate || 'JOSE FRANCISCO GOMES';
       googleSheetUrl.value = data.googleSheetUrl || '';
       sheetName.value = data.sheetName || '';
-      intervalMinutes.value = data.intervalMinutes || 2;
+      intervalMinutes.value = data.intervalMinutes || 240;
       isWatcherActive.checked = Boolean(data.isWatcherActive);
 
       updateBadge(data.isWatcherActive);
@@ -77,6 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const payload = {
       telegramBotToken: telegramBotToken.value,
       telegramChatId: telegramChatId.value,
+      dataprevCandidate: dataprevCandidate.value,
       googleSheetUrl: googleSheetUrl.value,
       sheetName: sheetName.value,
       intervalMinutes: parseInt(intervalMinutes.value, 10),
@@ -166,6 +170,35 @@ document.addEventListener('DOMContentLoaded', () => {
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
         Check Google Sheet Now
       `;
+    }
+  });
+
+  // Check Dataprev Status Now
+  checkDataprevBtn.addEventListener('click', async () => {
+    checkDataprevBtn.disabled = true;
+    checkDataprevBtn.textContent = '⏳ Checking Dataprev...';
+
+    try {
+      const res = await fetch('/api/check-dataprev', { method: 'POST' });
+      const data = await res.json();
+
+      if (data.success) {
+        const sit = data.result.situacao;
+        if (data.result.alertSent) {
+          showToast(`🚨 Status Alert! "${data.result.candidate}": ${sit}`, 'success');
+        } else {
+          showToast(`Dataprev Checked: Status is "${sit}"`, 'success');
+        }
+        fetchStatus();
+        fetchLogs();
+      } else {
+        showToast(data.message || 'Dataprev check failed.', 'error');
+      }
+    } catch (err) {
+      showToast('Error checking Dataprev website.', 'error');
+    } finally {
+      checkDataprevBtn.disabled = false;
+      checkDataprevBtn.textContent = '🔍 Check Dataprev Concurso Status';
     }
   });
 

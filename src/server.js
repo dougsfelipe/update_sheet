@@ -7,6 +7,7 @@ require('dotenv').config();
 
 const TelegramService = require('./services/telegram');
 const WatcherEngine = require('./services/watcher');
+const DataprevWatcher = require('./services/dataprevWatcher');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -30,6 +31,7 @@ function loadConfig() {
     googleSheetUrl: process.env.GOOGLE_SHEET_URL || '',
     googleSheetId: process.env.GOOGLE_SHEET_ID || '',
     sheetName: process.env.SHEET_NAME || '',
+    dataprevCandidate: process.env.DATAPREV_CANDIDATE || 'JOSE FRANCISCO GOMES',
     intervalMinutes: parseInt(process.env.INTERVAL_MINUTES || '240', 10),
     isWatcherActive: true
   };
@@ -54,6 +56,7 @@ let config = loadConfig();
 // Instantiate Services
 const telegramService = new TelegramService(config.telegramBotToken, config.telegramChatId);
 const watcherEngine = new WatcherEngine(telegramService, DATA_DIR);
+const dataprevWatcher = new DataprevWatcher(telegramService, DATA_DIR);
 
 // Cron task handle
 let scheduledTask = null;
@@ -64,8 +67,8 @@ function setupCronScheduler() {
     scheduledTask = null;
   }
 
-  if (!config.isWatcherActive || !config.googleSheetId) {
-    watcherEngine.addLog('info', 'Watcher scheduler is currently paused or missing Google Sheet ID.');
+  if (!config.isWatcherActive) {
+    watcherEngine.addLog('info', 'Watcher scheduler is currently paused.');
     return;
   }
 
@@ -78,10 +81,26 @@ function setupCronScheduler() {
 
   scheduledTask = cron.schedule(cronExpr, async () => {
     watcherEngine.addLog('info', 'Scheduled check started...');
+    
+    // 1. Google Sheet Check
+    if (config.googleSheetId) {
+      try {
+        await watcherEngine.checkSheet(config.googleSheetId, config.sheetName);
+      } catch (err) {
+        // Error logged
+      }
+    }
+
+    // 2. Dataprev Candidate Check
     try {
-      await watcherEngine.checkSheet(config.googleSheetId, config.sheetName);
-    } catch (err) {
-      // Error is logged in watcherEngine
+      const candidateName = config.dataprevCandidate || 'JOSE FRANCISCO GOMES';
+      const dpResult = await dataprevWatcher.checkCandidateStatus(candidateName);
+      watcherEngine.addLog(
+        dpResult.alertSent ? 'change' : 'info',
+        `Dataprev Check (${candidateName}): Status is "${dpResult.situacao}"`
+      );
+    } catch (dpErr) {
+      watcherEngine.addLog('error', `Dataprev Check Failed: ${dpErr.message}`);
     }
   });
 
@@ -100,6 +119,7 @@ app.get('/api/config', (req, res) => {
     googleSheetUrl: config.googleSheetUrl,
     googleSheetId: config.googleSheetId,
     sheetName: config.sheetName,
+    dataprevCandidate: config.dataprevCandidate || 'JOSE FRANCISCO GOMES',
     intervalMinutes: config.intervalMinutes,
     isWatcherActive: config.isWatcherActive
   });
@@ -107,7 +127,7 @@ app.get('/api/config', (req, res) => {
 
 // 2. Save Configuration
 app.post('/api/config', (req, res) => {
-  const { telegramBotToken, telegramChatId, googleSheetUrl, sheetName, intervalMinutes, isWatcherActive } = req.body;
+  const { telegramBotToken, telegramChatId, googleSheetUrl, sheetName, dataprevCandidate, intervalMinutes, isWatcherActive } = req.body;
 
   // Preserve token if passed masked
   if (telegramBotToken && !telegramBotToken.includes('••••')) {
@@ -122,6 +142,7 @@ app.post('/api/config', (req, res) => {
     config.googleSheetId = extracted;
   }
   if (sheetName !== undefined) config.sheetName = sheetName.trim();
+  if (dataprevCandidate !== undefined) config.dataprevCandidate = dataprevCandidate.trim();
   if (intervalMinutes !== undefined) config.intervalMinutes = Math.max(1, parseInt(intervalMinutes, 10));
   if (isWatcherActive !== undefined) config.isWatcherActive = Boolean(isWatcherActive);
 
@@ -158,7 +179,7 @@ app.post('/api/test-telegram', async (req, res) => {
   }
 });
 
-// 4. Trigger Immediate Manual Check
+// 4. Trigger Immediate Manual Sheet Check
 app.post('/api/check-now', async (req, res) => {
   if (!config.googleSheetId) {
     return res.status(400).json({ success: false, message: 'Please set a Google Sheet URL or ID first.' });
@@ -166,6 +187,17 @@ app.post('/api/check-now', async (req, res) => {
 
   try {
     const result = await watcherEngine.checkSheet(config.googleSheetId, config.sheetName);
+    res.json({ success: true, result });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// 4b. Trigger Immediate Dataprev Check
+app.post('/api/check-dataprev', async (req, res) => {
+  try {
+    const candidateName = config.dataprevCandidate || 'JOSE FRANCISCO GOMES';
+    const result = await dataprevWatcher.checkCandidateStatus(candidateName);
     res.json({ success: true, result });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
